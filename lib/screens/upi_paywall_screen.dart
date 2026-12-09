@@ -35,6 +35,10 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
   String? picked;
   bool busy = false;
   bool waiting = false;
+  /// After a return without verified access: `failed` or `pending` (see [upiReturnOutcome]); null = normal.
+  String? outcome;
+  int _run = 0;
+  Timer? _late;
   final _ref = TextEditingController();
 
   String get _trial => rupees(offer.trialPaise);
@@ -64,6 +68,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
   void dispose() {
     if (!_backToOnboarding) _stopOnboardingAudio();
     WidgetsBinding.instance.removeObserver(this);
+    _late?.cancel();
     _ref.dispose();
     super.dispose();
   }
@@ -91,23 +96,42 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
     context.go('/');
   }
 
-  /// Back from the UPI app: ask the server whether the ₹2 went through.
+  /// Back from a browser checkout (old hosted links): ask the server. UPI intents report through [_pay].
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed && waiting) _confirm();
+    if (s == AppLifecycleState.resumed && waiting && !busy) _confirm(null);
   }
 
-  Future<void> _confirm() async {
-    setState(() => busy = true);
-    for (var i = 0; i < 6; i++) {
-      if (await Market.hasAccess()) return _unlocked();
-      await Future<void>.delayed(const Duration(seconds: 2));
-      if (!mounted) return;
+  /// A short, bounded check that always ends: unlock, or a clear failed/pending card with Try again.
+  Future<void> _confirm(String? hint) async {
+    final run = ++_run;
+    waiting = false;
+    _late?.cancel();
+    setState(() { busy = true; outcome = null; });
+    String? attempt;
+    final checks = upiReturnChecks(hint);
+    for (var i = 0; i < checks; i++) {
+      final r = await Market.paymentStatus();
+      if (!mounted || run != _run) return;
+      if (r?.access == true) return _unlocked();
+      attempt = r?.attempt ?? attempt;
+      if (attempt == 'failed') break;
+      if (i < checks - 1) await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted || run != _run) return;
     }
-    if (mounted) {
-      setState(() { busy = false; waiting = false; });
-      Toast.show(tr('common.tryAgain'));
-    }
+    final result = upiReturnOutcome(hint, attempt);
+    AnalyticsService.event('purchase_failed', {'plan': 'upiMonthly', 'variant': 'upi', 'from': widget.from, 'reason': result == 'failed' ? (hint ?? 'server') : 'pending'});
+    setState(() { busy = false; outcome = result; });
+    // A late approval still unlocks here, without a spinner, for about two minutes.
+    var left = 12;
+    _late = Timer.periodic(const Duration(seconds: 10), (t) async {
+      if (--left < 0 || !mounted || run != _run) return t.cancel();
+      final r = await Market.paymentStatus();
+      if (mounted && run == _run && r?.access == true) {
+        t.cancel();
+        _unlocked();
+      }
+    });
   }
 
   void _unlocked() {
@@ -119,22 +143,65 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
 
   Future<void> _pay() async {
     if (busy) return;
-    setState(() => busy = true);
+    _run++;
+    _late?.cancel();
+    setState(() { busy = true; outcome = null; });
     AnalyticsService.event('purchase_started', {'plan': 'upiMonthly', 'variant': 'upi', 'from': widget.from});
-    final r = await Market.checkout();
+    final r = await Market.checkout(upiApp: picked);
     if (!mounted) return;
     final url = r?['payUrl'] as String?;
     if (r == null || r['configured'] != true || url == null) {
       setState(() => busy = false);
-      Toast.show(tr('upi.notReady'));
+      Toast.show(tr(r?['reason'] == 'existing_subscription' ? 'upi.checking' : 'upi.notReady'));
+      if (r?['reason'] == 'existing_subscription') _confirm('success');
       return;
     }
-    waiting = true;
-    final opened = await Market.openUpi(url, picked);
-    if (mounted) {
-      setState(() { busy = false; waiting = opened; });
-      if (!opened) Toast.show(tr('common.tryAgain'));
+    final upi = url.startsWith('upi:');
+    waiting = !upi;
+    // A UPI intent resolves when the person comes back from the UPI app.
+    final hint = await Market.openUpi(url, picked);
+    if (!mounted) return;
+    if (hint == null) {
+      waiting = false;
+      setState(() => busy = false);
+      Toast.show(tr('common.tryAgain'));
+    } else if (upi) {
+      _confirm(hint);
+    } else {
+      setState(() => busy = false);
     }
+  }
+
+  Widget _outcomeCard() {
+    final failed = outcome == 'failed';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: failed ? C.danger.withValues(alpha: 0.08) : C.jadeSoft,
+        border: Border.all(color: failed ? C.danger.withValues(alpha: 0.35) : C.jade),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(failed ? LucideIcons.circleAlert : LucideIcons.clock, size: 20, color: failed ? C.danger : C.jadeDeep),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr(failed ? 'upi.failedTitle' : 'upi.pendingTitle'), style: T.label.s(14)),
+            const SizedBox(height: 2),
+            Text(tr(failed ? 'upi.failedBody' : 'upi.pendingBody'), style: T.caption.s(12)),
+            if (!failed)
+              Pressable(
+                onTap: busy ? null : () => _confirm('success'),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(tr('upi.checkAgain'), style: T.label.s(13).copyWith(color: C.jadeDeep, decoration: TextDecoration.underline)),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
   }
 
   Future<void> _restore() async {
@@ -346,6 +413,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (outcome != null && !busy) _outcomeCard(),
                 Pressable(
                   onTap: apps.length > 1 ? _openPicker : null,
                   child: Container(
@@ -368,7 +436,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
                   ),
                 ),
                 const SizedBox(height: 8),
-                EnsoButton(label: busy ? tr('upi.checking') : tr('upi.cta', {'trial': _trial}), size: BtnSize.md, loading: busy, onTap: busy ? null : _pay),
+                EnsoButton(label: busy ? tr('upi.checking') : tr(outcome == null ? 'upi.cta' : 'upi.retry', {'trial': _trial}), size: BtnSize.md, loading: busy, onTap: busy ? null : _pay),
               ]),
             ),
           ),

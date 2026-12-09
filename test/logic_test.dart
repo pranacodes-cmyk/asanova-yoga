@@ -1473,6 +1473,31 @@ void main() {
       final got = sortUpiApps(['in.amazon.mShop.android.shopping', 'net.one97.paytm', 'com.google.android.apps.nbu.paisa.user', 'com.phonepe.app'], (p) => p);
       expect(got, ['com.phonepe.app', 'com.google.android.apps.nbu.paisa.user', 'net.one97.paytm', 'in.amazon.mShop.android.shopping']);
     });
+    test('returning from the UPI app always ends in unlock, failed or pending', () {
+      expect(upiReturnChecks('cancelled'), 2);
+      expect(upiReturnChecks('failure'), 2);
+      expect(upiReturnChecks('success'), 8);
+      expect(upiReturnChecks(null), 8);
+      expect(upiReturnOutcome('cancelled', null), 'failed');
+      expect(upiReturnOutcome('unknown', 'failed'), 'failed');
+      expect(upiReturnOutcome('success', 'pending'), 'pending');
+      expect(upiReturnOutcome(null, null), 'pending');
+    });
+    test('a network failure never removes saved Plus', () {
+      expect(upiKeepsSavedAccess(null), isTrue);
+      expect(upiKeepsSavedAccess(true), isTrue);
+      expect(upiKeepsSavedAccess(false), isFalse);
+    });
+    test('picked UPI app goes to the server only when known', () {
+      expect(upiTargetApp('com.google.android.apps.nbu.paisa.user'), 'com.google.android.apps.nbu.paisa.user');
+      expect(upiTargetApp('evil.app'), 'com.phonepe.app');
+      expect(upiTargetApp(null), 'com.phonepe.app');
+    });
+    test('India time is recognised by name or by the +5:30 offset', () {
+      expect(indiaTimeZone(330, 'GMT+05:30'), 'Asia/Kolkata');
+      expect(indiaTimeZone(0, 'IST'), 'Asia/Kolkata');
+      expect(indiaTimeZone(60, 'CET'), isNull);
+    });
     test('UPI access only while trial/active and paid', () {
       final now = DateTime.utc(2026, 11, 12, 10);
       expect(upiAccessActive('trial', DateTime.utc(2026, 11, 13, 10), now), isTrue);

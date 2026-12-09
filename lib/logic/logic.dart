@@ -1256,6 +1256,25 @@ bool upiCanClose(UpiOffer offer, String from) => offer.showClose || from != 'onb
 String rupees(int paise) => '₹${(paise / 100).round()}';
 
 /// A UPI subscription unlocks Plus only while trialing/active and not past its paid-until date.
+/// Server-side UPI target: a known app the person picked, else PhonePe (any UPI app can open the mandate link).
+String upiTargetApp(Object? picked) => picked is String && upiAppPriority.contains(picked) ? picked : 'com.phonepe.app';
+
+/// How many 2-second access checks to run after returning: a reported failure/cancel only double-checks briefly.
+int upiReturnChecks(String? hint) => hint == 'failure' || hint == 'cancelled' ? 2 : 8;
+
+/// Without verified access after the checks, the paywall shows `failed` (UPI app or server says so) or `pending`. Never a spinner.
+String upiReturnOutcome(String? hint, String? attempt) {
+  if (attempt == 'failed') return 'failed';
+  return hint == 'failure' || hint == 'cancelled' ? 'failed' : 'pending';
+}
+
+/// A failed status check (null) is not a denial: saved Plus is removed only on an authoritative server answer.
+bool upiKeepsSavedAccess(bool? verified) => verified != false;
+
+/// Android may report India's zone by offset only (`GMT+05:30`), so +5:30 counts as India time.
+String? indiaTimeZone(int offsetMinutes, String? name) =>
+    name == 'Asia/Kolkata' || name == 'Asia/Calcutta' || name == 'IST' || offsetMinutes == 330 ? 'Asia/Kolkata' : null;
+
 bool upiAccessActive(String? status, DateTime? paidUntil, DateTime now) {
   if (status == null || paidUntil == null) return false;
   if (status != 'trial' && status != 'active') return false;

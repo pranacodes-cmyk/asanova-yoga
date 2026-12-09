@@ -12,7 +12,7 @@ import 'data/content.dart';
 import 'i18n/i18n.dart';
 import 'logic/coach.dart' show CoachLines, voiceKey;
 import 'logic/lesson_media.dart' show voicePath;
-import 'logic/logic.dart' show bundlesVoice, resolveLanguage, supportedLanguages;
+import 'logic/logic.dart' show bundlesVoice, resolveLanguage, supportedLanguages, upiKeepsSavedAccess;
 import 'router.dart';
 import 'services/analytics_service.dart';
 import 'services/meta_events.dart';
@@ -38,8 +38,8 @@ Future<void> main() async {
   final app = await AppState.load();
   // Retire old test unlocks: UPI access requires server verification even if the funnel is OFF.
   if (app.premium.plan == 'upiMonthly') {
-    final verified = await Market.hasAccess();
-    if (!verified) app.cancelPremium();
+    final status = await Market.paymentStatus();
+    if (!upiKeepsSavedAccess(status?.access)) app.cancelPremium();
   }
   if (Market.india) {
     Market.hasAccess().then((ok) {

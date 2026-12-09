@@ -47,15 +47,21 @@ class Market {
           simCountry: sim,
           networkCountry: net,
           region: locale.length > 1 ? locale[1] : null,
-          timeZone: DateTime.now().timeZoneName == 'IST' ? 'Asia/Kolkata' : null,
+          timeZone: indiaTimeZone(DateTime.now().timeZoneOffset.inMinutes, DateTime.now().timeZoneName),
         );
     // Resolve once before the language screen. Never reuse a stale ON value offline.
     Object? config;
     if (detectedIndia) {
-      try {
-        final response = await http.get(Uri.parse('$_api/config')).timeout(const Duration(seconds: 4));
-        if (response.statusCode == 200) config = jsonDecode(response.body);
-      } catch (_) {}
+      // A slow cold start must not silently fall back to Play billing: one retry before giving up.
+      for (final wait in const [Duration(seconds: 5), Duration(seconds: 4)]) {
+        try {
+          final response = await http.get(Uri.parse('$_api/config')).timeout(wait);
+          if (response.statusCode == 200) {
+            config = jsonDecode(response.body);
+            break;
+          }
+        } catch (_) {}
+      }
     }
     india = usesIndiaFlow(detectedIndia, config);
   }
@@ -72,23 +78,27 @@ class Market {
     }
   }
 
-  static Future<bool> openUpi(String url, String? package) async {
+  /// Opens the payment. A `upi://` intent waits until the UPI app closes and returns what it reported:
+  /// `success`, `failure`, `cancelled` or `unknown`. A browser link returns `opened` at once.
+  /// `null` means nothing could be opened.
+  static Future<String?> openUpi(String url, String? package) async {
     final uri = Uri.tryParse(url);
-    if (uri == null || !['upi', 'https'].contains(uri.scheme)) return false;
+    if (uri == null || !['upi', 'https'].contains(uri.scheme)) return null;
     try {
-      // Hosted mandate approval opens in the browser; only actual UPI intents target an app.
-      return await _ch.invokeMethod('openUpi', {'url': url, 'package': uri.scheme == 'upi' ? package : null}) == true;
+      final r = await _ch.invokeMethod('openUpi', {'url': url, 'package': uri.scheme == 'upi' ? package : null});
+      if (r is String) return r;
+      return r == true ? 'opened' : null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
-  static Future<Map<String, dynamic>?> _post(String path, Map<String, Object?> body) async {
+  static Future<Map<String, dynamic>?> _post(String path, Map<String, Object?> body, {Duration timeout = const Duration(seconds: 15)}) async {
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(deviceId)) return null;
     try {
       final res = await http
           .post(Uri.parse('$_api/$path'), headers: {'Content-Type': 'application/json'}, body: jsonEncode({'deviceId': deviceId, ...body}))
-          .timeout(const Duration(seconds: 15));
+          .timeout(timeout);
       if (res.statusCode != 200) return null;
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -108,9 +118,18 @@ class Market {
   /// `{configured, txnid, payUrl}` or null when the network/server failed.
   /// Meta's anonymous id goes along only while Usage statistics is on ([MetaEvents.anonymousId]
   /// returns null otherwise), so the server can report the confirmed ₹ trial/renewal to Meta.
-  static Future<Map<String, dynamic>?> checkout() async {
+  static Future<Map<String, dynamic>?> checkout({String? upiApp}) async {
     final anon = await MetaEvents.anonymousId();
-    return _post('checkout', {'metaAnonId': ?anon});
+    return _post('checkout', {'metaAnonId': ?anon, 'upiApp': ?upiApp});
+  }
+
+  /// This installation's access plus the last UPI attempt (`failed` / `pending` / null).
+  /// `null` when the server could not be reached — never treat that as "no access".
+  static Future<({bool access, String? attempt})?> paymentStatus() async {
+    final r = await _post('status', {}, timeout: const Duration(seconds: 8));
+    if (r == null) return null;
+    final until = DateTime.tryParse('${r['paidUntil'] ?? ''}');
+    return (access: upiAccessActive(r['status'] as String?, until, DateTime.now()), attempt: r['attempt'] as String?);
   }
 
   /// Verify this installation's paid access. Reference-only restores require verified support.
