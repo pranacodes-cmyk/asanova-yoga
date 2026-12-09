@@ -1259,13 +1259,15 @@ String rupees(int paise) => '₹${(paise / 100).round()}';
 /// Server-side UPI target: a known app the person picked, else PhonePe (any UPI app can open the mandate link).
 String upiTargetApp(Object? picked) => picked is String && upiAppPriority.contains(picked) ? picked : 'com.phonepe.app';
 
-/// How many 2-second access checks to run after returning: a reported failure/cancel only double-checks briefly.
-int upiReturnChecks(String? hint) => hint == 'failure' || hint == 'cancelled' ? 2 : 8;
+/// Quick access checks (1.5 s apart) after returning from the UPI app, so the result shows within ~2 seconds.
+int upiReturnChecks(String? hint) => hint == 'failure' || hint == 'cancelled' ? 1 : 2;
 
 /// Without verified access after the checks, the paywall shows `failed` (UPI app or server says so) or `pending`. Never a spinner.
 String upiReturnOutcome(String? hint, String? attempt) {
   if (attempt == 'failed') return 'failed';
-  return hint == 'failure' || hint == 'cancelled' ? 'failed' : 'pending';
+  // Standard UPI behaviour: back without a confirmed payment is a failed attempt with Try again right away;
+  // only an explicit "I've paid · check again" keeps waiting. A late approval still unlocks in the background.
+  return hint == 'success' ? 'pending' : 'failed';
 }
 
 /// A failed status check (null) is not a denial: saved Plus is removed only on an authoritative server answer.

@@ -1474,14 +1474,15 @@ void main() {
       expect(got, ['com.phonepe.app', 'com.google.android.apps.nbu.paisa.user', 'net.one97.paytm', 'in.amazon.mShop.android.shopping']);
     });
     test('returning from the UPI app always ends in unlock, failed or pending', () {
-      expect(upiReturnChecks('cancelled'), 2);
-      expect(upiReturnChecks('failure'), 2);
-      expect(upiReturnChecks('success'), 8);
-      expect(upiReturnChecks(null), 8);
+      expect(upiReturnChecks('cancelled'), 1);
+      expect(upiReturnChecks('failure'), 1);
+      expect(upiReturnChecks('success'), 2);
+      expect(upiReturnChecks(null), 2);
       expect(upiReturnOutcome('cancelled', null), 'failed');
       expect(upiReturnOutcome('unknown', 'failed'), 'failed');
       expect(upiReturnOutcome('success', 'pending'), 'pending');
-      expect(upiReturnOutcome(null, null), 'pending');
+      expect(upiReturnOutcome(null, null), 'failed');
+      expect(upiReturnOutcome('opened', 'pending'), 'failed');
     });
     test('a network failure never removes saved Plus', () {
       expect(upiKeepsSavedAccess(null), isTrue);

@@ -56,18 +56,12 @@ class MainActivity : FlutterActivity() {
                     try {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                         if (!pkg.isNullOrEmpty()) intent.setPackage(pkg)
-                        if (url.startsWith("upi:")) {
-                            // Standard UPI intent: wait for the UPI app to close and read its reported status.
-                            upiResult?.success("unknown")
-                            upiResult = result
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(intent, UPI_REQUEST)
-                        } else {
-                            startActivity(intent)
-                            result.success("opened")
-                        }
+                        // Plain startActivity, never ForResult: build 38 waited for a result and some UPI
+                        // apps then closed Asanova along with themselves on cancel/back. The paywall
+                        // checks the server when Asanova comes back to the foreground instead.
+                        startActivity(intent)
+                        result.success("opened")
                     } catch (e: Exception) {
-                        if (upiResult === result) upiResult = null
                         result.success(null)
                     }
                 }
@@ -75,29 +69,6 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
-
-    private var upiResult: MethodChannel.Result? = null
-
-    /** UPI apps return `Status=SUCCESS|FAILURE|SUBMITTED` in a `response` extra; a back press returns nothing. */
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != UPI_REQUEST) return
-        val pending = upiResult ?: return
-        upiResult = null
-        val raw = (data?.getStringExtra("response") ?: data?.getStringExtra("Status") ?: data?.getStringExtra("status") ?: "").lowercase()
-        val status = when {
-            raw.contains("status=success") || raw == "success" -> "success"
-            raw.contains("status=submitted") || raw.contains("pending") -> "unknown"
-            raw.contains("status=failure") || raw.contains("fail") -> "failure"
-            raw.isEmpty() && resultCode == RESULT_CANCELED -> "cancelled"
-            else -> "unknown"
-        }
-        pending.success(status)
-    }
-
-    companion object { private const val UPI_REQUEST = 4711 }
 
     /** The app's real launcher icon as a 96px PNG, so the paywall shows Google Pay/PhonePe logos. */
     private fun iconPng(d: Drawable): ByteArray? = try {

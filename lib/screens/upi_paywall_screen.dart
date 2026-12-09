@@ -96,7 +96,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
     context.go('/');
   }
 
-  /// Back from a browser checkout (old hosted links): ask the server. UPI intents report through [_pay].
+  /// Back from the UPI app or a browser checkout: ask the server (bounded, never an endless spinner).
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed && waiting && !busy) _confirm(null);
@@ -116,15 +116,15 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
       if (r?.access == true) return _unlocked();
       attempt = r?.attempt ?? attempt;
       if (attempt == 'failed') break;
-      if (i < checks - 1) await Future<void>.delayed(const Duration(seconds: 2));
+      if (i < checks - 1) await Future<void>.delayed(const Duration(milliseconds: 1500));
       if (!mounted || run != _run) return;
     }
     final result = upiReturnOutcome(hint, attempt);
     AnalyticsService.event('purchase_failed', {'plan': 'upiMonthly', 'variant': 'upi', 'from': widget.from, 'reason': result == 'failed' ? (hint ?? 'server') : 'pending'});
     setState(() { busy = false; outcome = result; });
-    // A late approval still unlocks here, without a spinner, for about two minutes.
-    var left = 12;
-    _late = Timer.periodic(const Duration(seconds: 10), (t) async {
+    // A late approval still unlocks here, without a spinner, for about three minutes.
+    var left = 45;
+    _late = Timer.periodic(const Duration(seconds: 4), (t) async {
       if (--left < 0 || !mounted || run != _run) return t.cancel();
       final r = await Market.paymentStatus();
       if (mounted && run == _run && r?.access == true) {
@@ -156,20 +156,13 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
       if (r?['reason'] == 'existing_subscription') _confirm('success');
       return;
     }
-    final upi = url.startsWith('upi:');
-    waiting = !upi;
-    // A UPI intent resolves when the person comes back from the UPI app.
+    // UPI app or browser: the bounded check runs when Asanova returns to the foreground.
+    waiting = true;
     final hint = await Market.openUpi(url, picked);
     if (!mounted) return;
-    if (hint == null) {
-      waiting = false;
-      setState(() => busy = false);
-      Toast.show(tr('common.tryAgain'));
-    } else if (upi) {
-      _confirm(hint);
-    } else {
-      setState(() => busy = false);
-    }
+    if (hint == null) waiting = false;
+    setState(() => busy = false);
+    if (hint == null) Toast.show(tr('common.tryAgain'));
   }
 
   Widget _outcomeCard() {
@@ -190,8 +183,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
             Text(tr(failed ? 'upi.failedTitle' : 'upi.pendingTitle'), style: T.label.s(14)),
             const SizedBox(height: 2),
             Text(tr(failed ? 'upi.failedBody' : 'upi.pendingBody'), style: T.caption.s(12)),
-            if (!failed)
-              Pressable(
+            Pressable(
                 onTap: busy ? null : () => _confirm('success'),
                 child: Padding(
                   padding: const EdgeInsets.only(top: 6),
