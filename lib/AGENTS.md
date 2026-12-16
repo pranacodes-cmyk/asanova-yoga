@@ -1,0 +1,1 @@
+- `EImage` reports infinite intrinsic height: under `IntrinsicHeight` wrap it in `Stack` + `Positioned.fill`, because release builds silently push everything after it off-screen.

@@ -308,11 +308,17 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
   // Real course covers fill the space the first screen has left, so tall phones show photos, not gaps.
   Widget _coverStrip(List<String> images) => ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 84),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < images.length; i++) ...[
-            if (i > 0) const SizedBox(width: 6),
-            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(14), child: EImage(img(images[i])))),
-          ],
+        // EImage asks for infinite height, which breaks the IntrinsicHeight around the first screen
+        // (everything below the title vanished in build 40). Positioned.fill keeps it out of that measure.
+        child: Stack(children: [
+          Positioned.fill(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var i = 0; i < images.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(14), child: EImage(img(images[i])))),
+              ],
+            ]),
+          ),
         ]),
       );
 
