@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
+import '../data/content.dart';
 import '../i18n/i18n.dart';
 import '../logic/logic.dart';
 import '../services/analytics_service.dart';
@@ -280,14 +281,38 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
 
   bool get scroll => offer.layout == 'scroll';
 
-  Widget _benefit(IconData icon, String text, bool wide) => Container(
-        constraints: BoxConstraints(minHeight: wide ? 0 : 60),
-        padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 12, vertical: wide ? 14 : 10),
-        decoration: BoxDecoration(color: C.ivory, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          Container(width: wide ? 36 : 32, height: wide ? 36 : 32, decoration: const BoxDecoration(color: C.jadeSoft, shape: BoxShape.circle), child: Icon(icon, size: 16, color: C.jadeDeep)),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: T.body.s(wide ? 14 : 12).copyWith(fontWeight: FontWeight.w600, height: 1.35))),
+  // Benefit tile: typographic count on top, benefit below (natural height; the photo strip absorbs spare space).
+  Widget _benefit(String stat, String text) => Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        decoration: BoxDecoration(color: C.ivory, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(stat, style: T.displayMd.copyWith(fontSize: 19, height: 1.2, fontWeight: FontWeight.w800, color: C.jadeDeep)),
+          const SizedBox(height: 6),
+          Text(text, style: T.body.s(12.5).copyWith(fontWeight: FontWeight.w600, height: 1.35)),
+        ]),
+      );
+
+  Widget _benefitGrid(List<(String, String)> items) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var r = 0; r < 2; r++) ...[
+          if (r > 0) const SizedBox(height: 8),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: _benefit(items[r * 2].$1, items[r * 2].$2)),
+              const SizedBox(width: 8),
+              Expanded(child: _benefit(items[r * 2 + 1].$1, items[r * 2 + 1].$2)),
+            ]),
+          ),
+        ],
+      ]);
+
+  // Real course covers fill the space the first screen has left, so tall phones show photos, not gaps.
+  Widget _coverStrip(List<String> images) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 84),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < images.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(14), child: EImage(img(images[i])))),
+          ],
         ]),
       );
 
@@ -320,11 +345,14 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
-    final benefits = [
-      (LucideIcons.layers, tr('upi.benefitCourses')),
-      (LucideIcons.moon, tr('upi.benefitMeditate')),
-      (LucideIcons.leaf, tr('paywall.styles')),
-      (LucideIcons.heartHandshake, tr('upi.benefitSafe')),
+    final c = Content.i;
+    final covers = [for (final p in c.plans.where((p) => p.days.length > 1).take(4)) p.image];
+    final List<(String, String)> benefits = [
+      (tr('upi.statCourses', {'n': c.plans.where((p) => p.days.length > 1).length}), tr('upi.benefitCourses')),
+      (tr('upi.statMeditations', {'n': c.meditations.length}), tr('upi.benefitMeditate')),
+      // The styles line names exactly five: Hatha, Vinyasa, Yin, Ashtanga and chair yoga.
+      (tr('upi.statStyles', {'n': 5}), tr('paywall.styles')),
+      (tr('upi.statJourney', {'n': c.plans.where((p) => p.id == freeStarterId).firstOrNull?.days.length ?? 30}), tr('upi.benefitSafe')),
     ];
     final app = _app;
     // Back never skips the onboarding paywall into the app; it returns to the plan reveal.
@@ -338,7 +366,8 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
         children: [
           Expanded(
             child: LayoutBuilder(
-              // Server `layout`: fit = offer fills the first screen; scroll = price sits below the fold.
+              // Server `layout`: fit = price on the first screen; scroll = price just below the fold.
+              // Either way the first screen is filled exactly: benefit tiles stretch, so no empty gaps.
               // Legal terms always sit just below the fold behind the CTA and are read by scrolling.
               builder: (context, bounds) => SingleChildScrollView(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -361,15 +390,16 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
                         ]),
                       ),
                       Expanded(child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-                        child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           Text(tr('upi.heroTitle', {'trial': _trial}), style: T.displayMd.copyWith(fontSize: 20, height: 1.3)),
                           const SizedBox(height: 12),
-                          Wrap(spacing: 8, runSpacing: 8, children: [
-                            for (final (icon, text) in benefits)
-                              SizedBox(width: scroll ? bounds.maxWidth - 40 : (bounds.maxWidth - 48) / 2, child: _benefit(icon, text, scroll)),
-                          ]),
-                          if (!scroll) ...[
+                          Expanded(child: _coverStrip(covers)),
+                          const SizedBox(height: 8),
+                          _benefitGrid(benefits),
+                          if (scroll)
+                            const Padding(padding: EdgeInsets.only(top: 8), child: Icon(LucideIcons.chevronDown, color: C.muted, size: 20))
+                          else ...[
                             const SizedBox(height: 12),
                             _priceCard(),
                             const SizedBox(height: 8),
@@ -380,7 +410,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
                     ])),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                    padding: EdgeInsets.fromLTRB(20, scroll ? 4 : 16, 20, 16),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       if (scroll) ...[
                         _priceCard(),
