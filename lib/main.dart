@@ -12,7 +12,7 @@ import 'data/content.dart';
 import 'i18n/i18n.dart';
 import 'logic/coach.dart' show CoachLines, voiceKey;
 import 'logic/lesson_media.dart' show voicePath;
-import 'logic/logic.dart' show bundlesVoice, resolveLanguage, supportedLanguages, upiKeepsSavedAccess;
+import 'logic/logic.dart' show bundlesVoice, resolveLanguage, supportedLanguages, upiKeepsSavedAccess, upiOfferDefault;
 import 'router.dart';
 import 'services/analytics_service.dart';
 import 'services/meta_events.dart';
@@ -40,6 +40,10 @@ Future<void> main() async {
   if (app.premium.plan == 'upiMonthly') {
     final status = await Market.paymentStatus();
     if (!upiKeepsSavedAccess(status?.access)) app.cancelPremium();
+  }
+  if (Market.india && app.onboarded && !app.premium.active) {
+    // Fresh hard-paywall switch before the first screen; the saved answer covers a slow network.
+    await Market.offer().timeout(const Duration(seconds: 2), onTimeout: () => upiOfferDefault);
   }
   if (Market.india) {
     Market.hasAccess().then((ok) {

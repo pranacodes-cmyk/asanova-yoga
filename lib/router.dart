@@ -93,6 +93,15 @@ GoRouter buildRouter(AppState app) {
           (loc == '/language' || loc == '/welcome' || loc == '/onboarding')) {
         return '/';
       }
+      // India hard paywall: closing or restarting the app must not open the free app.
+      if (_tabRoots.contains(loc) &&
+          resumesAtPaywall(Market.india, app.onboarded, app.premium.active, Market.canClosePaywall)) {
+        return '/paywall?from=onboarding';
+      }
+      // Access verified in the background while the reopened paywall is showing.
+      if (loc == '/paywall' && state.uri.queryParameters['from'] == 'onboarding' && app.premium.active) {
+        return '/';
+      }
       if (loc.startsWith('/player/')) {
         final sessionId = state.pathParameters['id'];
         if (sessionId != null &&

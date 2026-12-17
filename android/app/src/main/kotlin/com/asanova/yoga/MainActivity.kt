@@ -28,24 +28,34 @@ class MainActivity : FlutterActivity() {
                 "upiApps" -> {
                     // Some apps require BROWSABLE or a populated pay URI; merge all valid handlers.
                     // Discovery only: never launch these probes or create a payment here.
-                    val uris = listOf("upi://pay", "upi://pay?pa=discovery%40upi&pn=Asanova&am=1.00&cu=INR")
+                    // The real link is an Autopay mandate, so mandate handlers are probed as well as pay handlers.
+                    val q = "?pa=discovery%40upi&pn=Asanova&am=1.00&cu=INR"
+                    val uris = listOf("upi://pay", "upi://pay$q", "upi://mandate", "upi://mandate$q")
                     val probes = uris.flatMap { uri ->
                         listOf(Intent(Intent.ACTION_VIEW, Uri.parse(uri)),
                             Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE))
                     }
                     val priority = listOf("com.phonepe.app", "com.google.android.apps.nbu.paisa.user",
                         "net.one97.paytm", "in.org.npci.upiapp", "in.amazon.mShop.android.shopping",
-                        "com.dreamplug.androidapp", "com.mobikwik_new")
+                        "com.dreamplug.androidapp", "com.mobikwik_new", "com.naviapp", "money.super.payments",
+                        "com.freecharge.android")
+                    // Dedicated payment apps are listed whenever they are installed: some hide their
+                    // UPI handler from discovery, and openUpi falls back to the system chooser.
+                    val payApps = priority - "in.amazon.mShop.android.shopping"
                     @Suppress("DEPRECATION")
                     val handlers = probes.flatMap { packageManager.queryIntentActivities(it, 0) } +
                         priority.flatMap { pkg -> probes.flatMap {
                             packageManager.queryIntentActivities(Intent(it).setPackage(pkg), 0)
                         } }
-                    val apps = handlers.distinctBy { it.activityInfo.packageName }.map {
+                    val installed = payApps.mapNotNull { pkg ->
+                        try { packageManager.getApplicationInfo(pkg, 0) } catch (_: Exception) { null }
+                    }.filter { it.enabled }
+                    val apps = (handlers.map { it.activityInfo.applicationInfo } + installed)
+                        .distinctBy { it.packageName }.map {
                         mapOf(
-                            "package" to it.activityInfo.packageName,
-                            "name" to packageManager.getApplicationLabel(it.activityInfo.applicationInfo).toString(),
-                            "icon" to iconPng(packageManager.getApplicationIcon(it.activityInfo.applicationInfo)),
+                            "package" to it.packageName,
+                            "name" to packageManager.getApplicationLabel(it).toString(),
+                            "icon" to iconPng(packageManager.getApplicationIcon(it)),
                         )
                     }
                     result.success(apps)
@@ -55,11 +65,15 @@ class MainActivity : FlutterActivity() {
                     val pkg = call.argument<String>("package")
                     try {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        if (!pkg.isNullOrEmpty()) intent.setPackage(pkg)
+                        // "Other UPI app" (no package) and a picked app that refuses the link both
+                        // open Android's own chooser, which lists every UPI app on the phone.
+                        val chooser = Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), null)
                         // Plain startActivity, never ForResult: build 38 waited for a result and some UPI
                         // apps then closed Asanova along with themselves on cancel/back. The paywall
                         // checks the server when Asanova comes back to the foreground instead.
-                        startActivity(intent)
+                        if (!url.startsWith("upi:")) startActivity(intent)
+                        else if (pkg.isNullOrEmpty()) startActivity(chooser)
+                        else try { startActivity(intent.setPackage(pkg)) } catch (_: Exception) { startActivity(chooser) }
                         result.success("opened")
                     } catch (e: Exception) {
                         result.success(null)

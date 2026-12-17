@@ -20,10 +20,16 @@ class Market {
   static bool detectedIndia = false;
   static String deviceId = '';
 
+  /// Last server answer for "may the after-onboarding paywall be closed?" (default: no), kept
+  /// across launches so a restart cannot skip the hard paywall while offline or before the fetch.
+  static bool canClosePaywall = false;
+  static const _closeKey = 'asanova-upi-can-close-v1';
+
   static Future<void> init() async {
     // An Android ID is not proof of ownership. A private, random installation capability
     // protects payment-status requests without accounts. Never log or send it to analytics.
     final preferences = await SharedPreferences.getInstance();
+    canClosePaywall = preferences.getBool(_closeKey) ?? false;
     const key = 'asanova-upi-installation-v1';
     final saved = preferences.getString(key);
     if (saved != null && RegExp(r'^[a-f0-9]{64}$').hasMatch(saved)) {
@@ -110,7 +116,12 @@ class Market {
   static Future<UpiOffer> offer() async {
     try {
       final res = await http.get(Uri.parse('$_api/offer')).timeout(const Duration(seconds: 8));
-      if (res.statusCode == 200) return parseUpiOffer(jsonDecode(res.body));
+      if (res.statusCode == 200) {
+        final o = parseUpiOffer(jsonDecode(res.body));
+        canClosePaywall = o.showClose;
+        SharedPreferences.getInstance().then((p) => p.setBool(_closeKey, o.showClose));
+        return o;
+      }
     } catch (_) {}
     return upiOfferDefault;
   }

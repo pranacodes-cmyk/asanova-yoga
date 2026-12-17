@@ -71,6 +71,9 @@
         <package android:name="in.amazon.mShop.android.shopping" />
         <package android:name="com.dreamplug.androidapp" />
         <package android:name="com.mobikwik_new" />
+        <package android:name="com.naviapp" />
+        <package android:name="money.super.payments" />
+        <package android:name="com.freecharge.android" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />

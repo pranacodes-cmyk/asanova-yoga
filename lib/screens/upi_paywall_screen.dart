@@ -148,7 +148,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
     _late?.cancel();
     setState(() { busy = true; outcome = null; });
     AnalyticsService.event('purchase_started', {'plan': 'upiMonthly', 'variant': 'upi', 'from': widget.from});
-    final r = await Market.checkout(upiApp: picked);
+    final r = await Market.checkout(upiApp: picked == '' ? null : picked);
     if (!mounted) return;
     final url = r?['payUrl'] as String?;
     if (r == null || r['configured'] != true || url == null) {
@@ -249,7 +249,8 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('upi.payWith'), style: T.title.s(18)),
-          for (final a in apps)
+          // '' = "Other UPI app": Android's own chooser, which lists every UPI app on the phone.
+          for (final a in <({String package, String name, Uint8List? icon})>[...apps, (package: '', name: tr('upi.otherApp'), icon: null)])
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Pressable(
@@ -443,7 +444,7 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 if (outcome != null && !busy) _outcomeCard(),
                 Pressable(
-                  onTap: apps.length > 1 ? _openPicker : null,
+                  onTap: apps.isNotEmpty ? _openPicker : null,
                   child: Container(
                     padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
                     decoration: BoxDecoration(color: C.ivory, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(16)),
@@ -453,10 +454,10 @@ class _UpiPaywallScreenState extends State<UpiPaywallScreen> with WidgetsBinding
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(tr('upi.payWith'), style: T.caption.s(11)),
-                          Text(app?.name ?? 'UPI', style: T.label.s(14)),
+                          Text(app?.name ?? (picked == '' ? tr('upi.otherApp') : 'UPI'), style: T.label.s(14)),
                         ]),
                       ),
-                      if (apps.length > 1) ...[
+                      if (apps.isNotEmpty) ...[
                         Text(tr('upi.change'), style: T.label.s(13).copyWith(color: C.jadeDeep)),
                         const Icon(LucideIcons.chevronRight, color: C.jadeDeep, size: 16),
                       ],

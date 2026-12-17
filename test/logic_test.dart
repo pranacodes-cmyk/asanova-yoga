@@ -1465,6 +1465,13 @@ void main() {
       expect(upiCanClose(parseUpiOffer(null), 'onboarding'), isFalse);
       expect(upiCanClose(parseUpiOffer({'showClose': true}), 'onboarding'), isTrue);
     });
+    test('India hard paywall reopens after a restart until paid or the server allows closing', () {
+      expect(resumesAtPaywall(true, true, false, false), isTrue);
+      expect(resumesAtPaywall(true, true, false, true), isFalse);
+      expect(resumesAtPaywall(true, true, true, false), isFalse);
+      expect(resumesAtPaywall(true, false, false, false), isFalse);
+      expect(resumesAtPaywall(false, true, false, false), isFalse);
+    });
     test('UPI apps: PhonePe, Google Pay, Paytm first; unknown apps after, in phone order', () {
       final got = sortUpiApps(['com.bank.x', 'net.one97.paytm', 'com.google.android.apps.nbu.paisa.user', 'com.bank.y', 'com.phonepe.app'], (p) => p);
       expect(got, ['com.phonepe.app', 'com.google.android.apps.nbu.paisa.user', 'net.one97.paytm', 'com.bank.x', 'com.bank.y']);

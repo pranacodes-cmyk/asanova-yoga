@@ -1253,6 +1253,9 @@ UpiOffer parseUpiOffer(Object? raw) {
 
 /// India only: the ✕ hides (hard paywall) only on the after-onboarding paywall and only when the server says so.
 bool upiCanClose(UpiOffer offer, String from) => offer.showClose || from != 'onboarding';
+
+/// India hard paywall survives a restart: an onboarded, unpaid person reopens on the paywall, not Today.
+bool resumesAtPaywall(bool india, bool onboarded, bool premium, bool canClose) => india && onboarded && !premium && !canClose;
 String rupees(int paise) => '₹${(paise / 100).round()}';
 
 /// A UPI subscription unlocks Plus only while trialing/active and not past its paid-until date.
